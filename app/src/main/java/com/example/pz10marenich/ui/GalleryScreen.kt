@@ -98,8 +98,8 @@ fun GalleryScreen(modifier: Modifier = Modifier) {
     var isLoading by remember { mutableStateOf(true) }
     var viewerItem by remember { mutableStateOf<MediaEntry?>(null) }
     var pendingDelete by remember { mutableStateOf<MediaEntry?>(null) }
-    var cameraPhotoUri by remember { mutableStateOf<Uri?>(null) }
-    var cameraVideoUri by remember { mutableStateOf<Uri?>(null) }
+    var cameraPhotoFile by remember { mutableStateOf<java.io.File?>(null) }
+    var cameraVideoFile by remember { mutableStateOf<java.io.File?>(null) }
 
     val imageLoader = remember {
         ImageLoader.Builder(context)
@@ -158,53 +158,63 @@ fun GalleryScreen(modifier: Modifier = Modifier) {
 
     val takePictureLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.TakePicture()
-    ) { success ->
-        val uri = cameraPhotoUri
-        cameraPhotoUri = null
-        if (uri != null) {
-            if (success) {
-                repository.finishPending(uri)
-                refresh()
-                showMessage("Снимок сохранён в галерею")
-            } else {
-                repository.discardPending(uri)
+    ) {
+        val file = cameraPhotoFile
+        cameraPhotoFile = null
+        if (file != null) {
+            scope.launch {
+                val imported = repository.importToGallery(file, isVideo = false)
+                if (imported) {
+                    refresh()
+                    showMessage("Снимок сохранён в галерею")
+                } else {
+                    file.delete()
+                    showMessage("Снимок не сохранён")
+                }
             }
         }
     }
 
     val captureVideoLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CaptureVideo()
-    ) { success ->
-        val uri = cameraVideoUri
-        cameraVideoUri = null
-        if (uri != null) {
-            if (success) {
-                repository.finishPending(uri)
-                refresh()
-                showMessage("Видео сохранено в галерею")
-            } else {
-                repository.discardPending(uri)
+    ) {
+        val file = cameraVideoFile
+        cameraVideoFile = null
+        if (file != null) {
+            scope.launch {
+                val imported = repository.importToGallery(file, isVideo = true)
+                if (imported) {
+                    refresh()
+                    showMessage("Видео сохранено в галерею")
+                } else {
+                    file.delete()
+                    showMessage("Видео не сохранено")
+                }
             }
         }
     }
 
     fun launchCameraPhoto() {
-        val uri = repository.createCameraUri(isVideo = false)
-        if (uri == null) {
-            showMessage("Не удалось создать файл для снимка")
-        } else {
-            cameraPhotoUri = uri
+        val file = repository.createCameraTempFile(isVideo = false)
+        runCatching {
+            val uri = repository.uriForFile(file)
+            cameraPhotoFile = file
             takePictureLauncher.launch(uri)
+        }.onFailure {
+            file.delete()
+            showMessage("Не удалось открыть камеру")
         }
     }
 
     fun launchCameraVideo() {
-        val uri = repository.createCameraUri(isVideo = true)
-        if (uri == null) {
-            showMessage("Не удалось создать файл для видео")
-        } else {
-            cameraVideoUri = uri
+        val file = repository.createCameraTempFile(isVideo = true)
+        runCatching {
+            val uri = repository.uriForFile(file)
+            cameraVideoFile = file
             captureVideoLauncher.launch(uri)
+        }.onFailure {
+            file.delete()
+            showMessage("Не удалось открыть камеру")
         }
     }
 
